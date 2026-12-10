@@ -1,5 +1,30 @@
 # Contributing to Rosenpass
 
+## Releases and development revisions
+
+The default `main` branch contains development work. For a published version,
+use the source tag or prebuilt artifacts from the
+[latest stable release](https://github.com/rosenpass/rosenpass/releases/latest).
+The [`v0.2.x` branch](https://github.com/rosenpass/rosenpass/tree/v0.2.x) tracks
+the 0.2 release line, but a branch can advance beyond a published release.
+Use the release's exact tag when reproducing a problem in that version.
+
+To build the release artifacts from a tagged revision:
+
+```sh
+# Replace this example with the tag from the release you want to build.
+ROSENPASS_TAG=v0.2.3
+git clone --branch "$ROSENPASS_TAG" --depth 1 https://github.com/rosenpass/rosenpass.git
+cd rosenpass
+nix build .#release-package
+```
+
+The `release-package` output is the same package built by the release workflow.
+For contribution work, start from `main` and use the development tooling below.
+When a change is also needed in a release line, identify the affected release
+and discuss the backport target with the maintainers; do not assume that a fix
+on `main` is already part of a released version.
+
 ## Tooling
 
 When contributing to this project, you probably want to use this tooling:
