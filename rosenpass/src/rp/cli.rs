@@ -106,6 +106,12 @@ impl ExchangePeer {
                 "endpoint" => {
                     if let Some(addr) = args.next() {
                         if let Ok(addr) = addr.parse::<SocketAddr>() {
+                            if addr.port() == u16::MAX {
+                                return fatal(
+                                    "endpoint port must be less than 65535 (WireGuard uses port + 1)",
+                                    Some(CommandType::Exchange),
+                                );
+                            }
                             peer.endpoint = Some(addr);
                         } else {
                             return fatal(
@@ -197,6 +203,12 @@ impl ExchangeOptions {
                 "listen" => {
                     if let Some(addr) = args.next() {
                         if let Ok(addr) = addr.parse::<SocketAddr>() {
+                            if addr.port() == u16::MAX {
+                                return fatal(
+                                    "listen port must be less than 65535 (WireGuard uses port + 1)",
+                                    Some(CommandType::Exchange),
+                                );
+                            }
                             options.listen = Some(addr);
                         } else {
                             return fatal(
@@ -526,5 +538,25 @@ mod tests {
             }
             _ => unreachable!(),
         }
+    }
+
+    #[test]
+    fn exchange_rejects_max_port() {
+        assert!(parse_err(&[
+            "rp",
+            "exchange",
+            "./fakedir",
+            "listen",
+            "127.0.0.1:65535",
+        ]));
+        assert!(parse_err(&[
+            "rp",
+            "exchange",
+            "./fakedir",
+            "peer",
+            "./fakedir2",
+            "endpoint",
+            "127.0.0.1:65535",
+        ]));
     }
 }
