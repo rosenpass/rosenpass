@@ -428,9 +428,27 @@ impl Drop for WireGuardDevice {
     }
 }
 
+/// Computes the WireGuard UDP port (`rosenpass_port + 1`), rejecting `u16::MAX`
+/// to prevent integer overflow or wraparound to port 0.
+fn wireguard_port(rosenpass_port: u16) -> Result<u16> {
+    rosenpass_port.checked_add(1).with_context(|| {
+        format!("port {rosenpass_port} overflows when computing WireGuard port (port + 1)")
+    })
+}
+
 /// Sets up the rosenpass link and wireguard and configures both with the configuration specified by
 /// `options`.
 pub async fn exchange(options: ExchangeOptions) -> Result<()> {
+    let wg_listen_port = options
+        .listen
+        .map(|ip| wireguard_port(ip.port()))
+        .transpose()?;
+    for peer in &options.peers {
+        if let Some(endpoint) = peer.endpoint {
+            wireguard_port(endpoint.port())?;
+        }
+    }
+
     // Load the server parameter files
     let wgsk = options.private_keys_dir.join("wgsk");
     let rpsk = options.private_keys_dir.join("pqsk");
@@ -449,7 +467,7 @@ pub async fn exchange(options: ExchangeOptions) -> Result<()> {
 
     // Assign WG secret key & port
     device
-        .set_private_key_and_listen_addr(&wgsk, options.listen.map(|ip| ip.port() + 1))
+        .set_private_key_and_listen_addr(&wgsk, wg_listen_port)
         .await?;
 
     // derive our WireGuard public key from our WireGuard secret key, required since protocol version 3
@@ -505,7 +523,7 @@ pub async fn exchange(options: ExchangeOptions) -> Result<()> {
             extra_params.push("endpoint".to_string());
 
             // Peer endpoints always use (port + 1) in wg set params
-            let endpoint = SocketAddr::new(endpoint.ip(), endpoint.port() + 1);
+            let endpoint = SocketAddr::new(endpoint.ip(), wireguard_port(endpoint.port())?);
             extra_params.push(endpoint.to_string());
         }
         if let Some(persistent_keepalive) = peer.persistent_keepalive {
@@ -565,4 +583,16 @@ pub async fn exchange(options: ExchangeOptions) -> Result<()> {
 
     log::info!("Starting to perform rosenpass key exchanges!");
     spawn_blocking(move || srv.event_loop()).await?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wireguard_port_increments_and_rejects_overflow() {
+        assert_eq!(wireguard_port(9999).unwrap(), 10000);
+        assert_eq!(wireguard_port(u16::MAX - 1).unwrap(), u16::MAX);
+        assert!(wireguard_port(u16::MAX).is_err());
+    }
 }
