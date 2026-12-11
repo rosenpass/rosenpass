@@ -362,10 +362,10 @@ impl<Buf: BorrowMut<[u8]>> LengthPrefixDecoder<Buf> {
     ///
     /// This checks that the offset does not exceed buffer or message limits.
     pub fn advance(&mut self, count: usize) -> Result<(), SanityError> {
-        let off = self.off + count;
+        use SanityError as E;
+        let off = self.off.checked_add(count).ok_or(E::OutOfBufferBounds)?;
         let msg_off = off.saturating_sub(HEADER_SIZE);
 
-        use SanityError as E;
         let alloc = self.message_buffer().len();
         let msgsz = self.message_size();
         ensure_or(msg_off <= alloc, E::OutOfBufferBounds)?;
@@ -521,7 +521,8 @@ impl<Buf: BorrowMut<[u8]>> LengthPrefixDecoder<Buf> {
 
     /// Returns the total size of the encoded message (header + payload) if known.
     pub fn encoded_message_bytes(&self) -> Option<usize> {
-        self.message_size().map(|sz| sz + HEADER_SIZE)
+        self.message_size()
+            .and_then(|sz| sz.checked_add(HEADER_SIZE))
     }
 
     /// Returns the complete message fragment if the header is known and buffer is sufficient.
@@ -696,5 +697,26 @@ mod tests {
         assert_eq!(decoder.buf, vec![0; 9]);
         assert_eq!(decoder.off, 0);
         assert_eq!(decoder.header, [0; HEADER_SIZE]);
+    }
+
+    #[test]
+    fn test_advance_overflow_returns_err() {
+        let mut decoder = LengthPrefixDecoder::new(vec![0; 16]);
+        decoder.advance(HEADER_SIZE).unwrap();
+        assert!(matches!(
+            decoder.advance(usize::MAX),
+            Err(SanityError::OutOfBufferBounds)
+        ));
+        assert_eq!(*decoder.bytes_read(), HEADER_SIZE);
+    }
+
+    #[test]
+    fn test_encoded_message_bytes_overflow_returns_none() {
+        let mut cursor = std::io::Cursor::new(u64::MAX.to_le_bytes());
+        let mut decoder = LengthPrefixDecoder::new(vec![0; 16]);
+        let ret = decoder.read_from_stdio(&mut cursor).unwrap();
+        assert_eq!(ret.bytes_read, HEADER_SIZE);
+        assert!(decoder.has_header());
+        assert_eq!(decoder.encoded_message_bytes(), None);
     }
 }
