@@ -757,21 +757,21 @@ impl HostPathDiscoveryEndpoint {
     pub fn send_scouting(&self, srv: &AppServer, buf: &[u8]) -> anyhow::Result<()> {
         let (addr_off, sock_off) = self.scouting_state.get();
 
-        let mut addrs = (self.addresses)
+        let addrs = (self.addresses)
             .iter()
             .enumerate()
             .cycle()
             .skip(addr_off)
             .take(self.addresses.len());
-        let mut sockets = (srv.sockets)
+        let sockets = (srv.sockets)
             .iter()
             .enumerate()
             .cycle()
             .skip(sock_off)
             .take(srv.sockets.len());
 
-        for (addr_no, addr) in addrs.by_ref() {
-            for (sock_no, sock) in sockets.by_ref() {
+        for (addr_no, addr) in addrs {
+            for (sock_no, sock) in sockets.clone() {
                 let res = sock.send_to(buf, *addr);
                 let err = match res {
                     Ok(_) => {
@@ -1693,5 +1693,40 @@ impl crate::api::mio::MioManagerContext for MioManagerFocus<'_> {
 
     fn app_server_mut(&mut self) -> &mut AppServer {
         self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddrV4, SocketAddrV6, UdpSocket};
+
+    #[test]
+    fn send_scouting_restarts_socket_iterator_for_subsequent_addresses() -> anyhow::Result<()> {
+        // Bind an IPv4 receiver so the second candidate address is reachable.
+        let receiver = UdpSocket::bind(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)))?;
+        let receiver_addr = receiver.local_addr()?;
+
+        // AppServer with only an IPv4 socket cannot send to an IPv6 address.
+        let srv = AppServer::new(
+            None,
+            vec![SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))],
+            Verbosity::Quiet,
+            None,
+        )?;
+
+        // First address fails on the IPv4 socket (address family mismatch);
+        // second address must still be tried with the same socket.
+        let unreachable_v6 = SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 9, 0, 0));
+        let endpoint =
+            HostPathDiscoveryEndpoint::from_addresses(vec![unreachable_v6, receiver_addr]);
+
+        let payload = b"scouting-probe";
+        endpoint.send_scouting(&srv, payload)?;
+
+        let mut buf = [0u8; 64];
+        let (n, _) = receiver.recv_from(&mut buf)?;
+        assert_eq!(&buf[..n], payload);
+        Ok(())
     }
 }
