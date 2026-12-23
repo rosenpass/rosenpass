@@ -889,11 +889,11 @@ Author: Karolin varner
 
 Issue: [#68](https://github.com/rosenpass/rosenpass/issues/68)
 
-PR: [#664](https://github.com/rosenpass/rosenpass/)
+PR: [#698](https://github.com/rosenpass/rosenpass/pull/698)
 
 \vspace{0.5em}
 
-Early in the project lifetime, Steffen Vogel successfully implemented a [port of the Rosenpass protocol in [go](https://github.com/cunicu/go-rosenpass).
+Early in the project lifetime, Steffen Vogel successfully implemented a [port of the Rosenpass protocol in Go](https://codeberg.org/cunicu/go-rosenpass).
 This implementation has not received an in-depth review from a cryptography implementation perspective, which is why we (the Rosenpass project) are not yet recommending this implementation for production usage;
 still, creating this implementation was a great achievement.
 
